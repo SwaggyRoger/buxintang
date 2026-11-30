@@ -21,8 +21,8 @@ APP_TITLE <- "卜心堂"
 
 # --- 2. 檢查金鑰 -----------------------------------------------------------
 # 建議放在本專案的 .Renviron（見 .Renviron.example），R 啟動時自動讀入。
-if (!nzchar(Sys.getenv("ANTHROPIC_API_KEY"))) {
-  stop("找不到 ANTHROPIC_API_KEY。\n",
+if (!nzchar(Sys.getenv("GEMINI_API_KEY"))) {
+  stop("找不到 GEMINI_API_KEY。\n",
        "請先在專案根目錄建立 .Renviron 寫入金鑰，重啟 R session 後再部署。\n",
        "（沒有金鑰也能部署，但解籤師不會開口，只剩離線籤解。）")
 }

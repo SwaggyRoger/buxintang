@@ -4,7 +4,7 @@
 
 An R Shiny divination app. You cast three coins six times by hand to build a
 hexagram; the app resolves it against the *I Ching* and hands the result to
-Claude, playing an old temple fortune-teller, for the reading.
+Gemini, playing an old temple fortune-teller, for the reading.
 
 **Live:** https://rogerchen.shinyapps.io/buxintang/ · **中文說明：** [README.zh-TW.md](README.zh-TW.md)
 
@@ -75,7 +75,7 @@ hexagram is actually complete — walking away mid-cast costs you nothing.
 The computed hexagram is formatted into a *casting sheet* — name, Judgment,
 moving lines with their titles, resulting hexagram, nuclear hexagram, which rule
 applies, **and the verbatim text of the passages that rule selects** — and sent
-to `claude-opus-5`. The model never has to derive the hexagram, and never has to
+to `gemini-4-hydrogen`. The model never has to derive the hexagram, and never has to
 recall the classical text from memory. The prompt tells it to quote those
 passages unchanged and not to supply others from memory.
 
@@ -101,9 +101,9 @@ different entry point each time — the character in the hexagram's name, the
 position of the moving line, one word from the Judgment, or the asker's own
 situation first.
 
-`CLAUDE_EFFORT` at the top of [`R/03_interpreter.R`](R/03_interpreter.R)
-defaults to `"medium"` (35–55 s per reading). `"high"` costs about 30% more
-time for little measured difference; `"low"` is faster but noticeably thinner.
+`GEMINI_THINKING` at the top of [`R/03_interpreter.R`](R/03_interpreter.R)
+defaults to `"MEDIUM"`. `"HIGH"` / `"XHIGH"` think longer; `"LOW"` is faster
+but thinner.
 
 Without an API key the app still runs and falls back to an **offline reading**
 generated from the Judgment text. The hexagram is real; the voice is not.
@@ -128,7 +128,7 @@ buxintang/
 │   ├── 02_casting.R         coin throws · moving lines · resulting & nuclear
 │   │                        hexagrams · the rule set · 十二時辰 · 卜不過三
 │   ├── 03_interpreter.R     fortune-teller persona · casting sheet ·
-│   │                        Claude Messages API (httr2) · offline fallback
+│   │                        Gemini generateContent API (httr2) · offline fallback
 │   └── 04_ui.R              bslib theme · hexagram & coin HTML · reading layout
 │
 ├── www/
@@ -140,7 +140,7 @@ buxintang/
 │   │                        hexagrams, moving lines, the rules at 0–6, the
 │   │                        line-text table, nuclear hexagram, coin distribution, 時辰,
 │   │                        卜不過三, every stage's UI render
-│   └── test-claude-payload.R  request shape only — sends nothing, costs nothing
+│   └── test-gemini-payload.R  request shape only — sends nothing, costs nothing
 │
 ├── tools/                   one-off pipeline that builds R/01_yaoci.R from two
 │                            public-domain sources and diffs them; not deployed
@@ -161,11 +161,11 @@ buxintang/
     │                    │                                                │
     │  ── ask ────────▶  │ ── format_hexagram_brief ────────────────────▶ │
     │                    │      (casting sheet, not raw numbers)          │
-    │                    │                                                │ ──▶ api.anthropic.com
-    │  ◀── reading ───── │ ◀────────────────────── call_claude ────────── │ ◀──
+    │                    │                                                │ ──▶ generativelanguage.googleapis.com
+    │  ◀── reading ───── │ ◀────────────────────── call_master ────────── │ ◀──
 ```
 
-The Claude call is synchronous, wrapped in `session$onFlushed` so the waiting
+The Gemini call is synchronous, wrapped in `session$onFlushed` so the waiting
 screen reaches the browser first. Verified on shinyapps.io: a 44 s blocking
 call did not drop the websocket.
 
@@ -211,7 +211,7 @@ Three dependencies: `shiny`, `bslib`, `httr2`.
 Copy `.Renviron.example` to `.Renviron`, fill it in, restart the R session:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
+GEMINI_API_KEY=...
 ```
 
 `.Renviron` is gitignored and never reaches this repository. Nothing is
@@ -221,7 +221,7 @@ hard-coded in the source.
 
 ```bash
 Rscript tests/test-divination.R
-Rscript tests/test-claude-payload.R
+Rscript tests/test-gemini-payload.R
 ```
 
 Neither calls the API.
@@ -276,7 +276,7 @@ backgrounded tab, a throttled browser) can never leave the hexagram invisible.
 
 ## Disclaimer
 
-The fortune-teller is Claude in costume. It is for interest, not advice.
+The fortune-teller is Gemini in costume. It is for interest, not advice.
 
 *卦以決疑，不以代決* — a hexagram is for resolving doubt, not for deciding on
 your behalf.
