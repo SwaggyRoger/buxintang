@@ -1,24 +1,21 @@
 # ---------------------------------------------------------------------------
-# 03_interpreter.R  —  解籤師（Claude Messages API）
+# 03_interpreter.R  —  解籤師（Google Gemini generateContent API）
 #
-# 直接以 httr2 打 https://api.anthropic.com/v1/messages。
-# R 沒有官方 Anthropic SDK，故走 raw HTTP。
+# 直接以 httr2 打
+#   https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent
 #
-# 金鑰請放環境變數 ANTHROPIC_API_KEY（見 .Renviron.example / deploy.R）。
+# 金鑰請放環境變數 GEMINI_API_KEY（見 .Renviron.example / deploy.R）。
 # ---------------------------------------------------------------------------
 
-CLAUDE_MODEL      <- "claude-opus-5"
-CLAUDE_ENDPOINT   <- "https://api.anthropic.com/v1/messages"
-CLAUDE_MAX_TOKENS <- 16000L
-CLAUDE_EFFORT     <- "medium"   # low / medium / high / xhigh / max
-CLAUDE_TIMEOUT    <- 180L       # 秒；籤解偏長，留寬一點
+GEMINI_MODEL      <- "gemini-4-hydrogen"
+GEMINI_ENDPOINT   <- sprintf(
+  "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent",
+  GEMINI_MODEL)
+GEMINI_MAX_TOKENS <- 16000L
+GEMINI_THINKING   <- "MEDIUM"   # LOW / MEDIUM / HIGH / XHIGH（Gemini 4 不支援 MINIMAL）
+GEMINI_TIMEOUT    <- 180L       # 秒；籤解偏長，留寬一點
 
-# 政策性拒答時由伺服器端自動改派備援模型（Claude Opus 5 建議預設開啟）。
-# 若該 beta 標頭失效，call_claude() 會自動移除後重打一次，不會讓 App 掛掉。
-USE_REFUSAL_FALLBACK <- TRUE
-REFUSAL_FALLBACK_BETA <- "server-side-fallback-2026-07-01"
-
-has_api_key <- function() nzchar(Sys.getenv("ANTHROPIC_API_KEY"))
+has_api_key <- function() nzchar(Sys.getenv("GEMINI_API_KEY"))
 
 # --- 解籤師人格 ------------------------------------------------------------
 SYSTEM_PROMPT <- paste(
@@ -145,64 +142,55 @@ format_hexagram_brief <- function(dv, question, stamp, nth_ask = 1L) {
   )
 }
 
-# --- 呼叫 Claude ------------------------------------------------------------
+# --- 呼叫 Gemini ------------------------------------------------------------
 .extract_text <- function(body) {
-  # content 是 block 陣列；開啟 thinking 時前面可能有 thinking block，
-  # 必須挑出 type == "text" 的那些，不能直接取 content[[1]]。
-  txt <- vapply(body$content, function(b) {
-    if (identical(b$type, "text")) b$text else ""
+  # candidates[[1]]$content$parts 是 part 陣列；思考摘要的 part 帶 thought = TRUE，
+  # 要略過，只取真正的回覆文字。
+  parts <- body$candidates[[1]]$content$parts
+  if (is.null(parts)) return("")
+  txt <- vapply(parts, function(p) {
+    if (isTRUE(p$thought) || is.null(p$text)) "" else p$text
   }, character(1))
-  paste(txt[nzchar(txt)], collapse = "\n")
+  paste(txt[nzchar(txt)], collapse = "")
 }
 
-.build_request <- function(user_msg, with_fallback) {
+.build_request <- function(user_msg) {
   payload <- list(
-    model      = CLAUDE_MODEL,
-    max_tokens = CLAUDE_MAX_TOKENS,
-    system     = SYSTEM_PROMPT,
-    thinking   = list(type = "adaptive"),
-    output_config = list(effort = CLAUDE_EFFORT),
-    messages   = list(list(role = "user", content = user_msg))
+    systemInstruction = list(parts = list(list(text = SYSTEM_PROMPT))),
+    contents = list(list(role = "user", parts = list(list(text = user_msg)))),
+    generationConfig = list(
+      maxOutputTokens = GEMINI_MAX_TOKENS,
+      thinkingConfig  = list(thinkingLevel = GEMINI_THINKING)
+    )
   )
 
-  req <- httr2::request(CLAUDE_ENDPOINT) |>
+  httr2::request(GEMINI_ENDPOINT) |>
     httr2::req_method("POST") |>
     httr2::req_headers(
-      "x-api-key"         = Sys.getenv("ANTHROPIC_API_KEY"),
-      "anthropic-version" = "2023-06-01",
-      "content-type"      = "application/json"
+      "x-goog-api-key" = Sys.getenv("GEMINI_API_KEY"),
+      "content-type"   = "application/json"
     ) |>
-    httr2::req_timeout(CLAUDE_TIMEOUT) |>
-    httr2::req_retry(max_tries = 3, backoff = function(i) 2^i)
-
-  if (with_fallback) {
-    payload$fallbacks <- "default"
-    req <- httr2::req_headers(req, "anthropic-beta" = REFUSAL_FALLBACK_BETA)
-  }
-
-  httr2::req_body_json(req, payload)
+    httr2::req_timeout(GEMINI_TIMEOUT) |>
+    httr2::req_retry(max_tries = 3, backoff = function(i) 2^i) |>
+    httr2::req_body_json(payload)
 }
 
+BLOCKED_REASONS <- c("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII",
+                     "RECITATION", "OTHER")
+
 #' 回傳 list(ok = TRUE/FALSE, text = ..., message = ...)
-call_claude <- function(user_msg) {
+call_master <- function(user_msg) {
   if (!has_api_key()) {
     return(list(ok = FALSE, kind = "no_key",
-                message = "尚未設定 ANTHROPIC_API_KEY，解籤師今日不在堂上。"))
+                message = "尚未設定 GEMINI_API_KEY，解籤師今日不在堂上。"))
   }
 
-  perform <- function(with_fallback) {
+  resp <- tryCatch(
     httr2::req_perform(
-      httr2::req_error(.build_request(user_msg, with_fallback), is_error = function(r) FALSE)
-    )
-  }
-
-  resp <- tryCatch(perform(USE_REFUSAL_FALLBACK), error = function(e) e)
-
-  # beta 標頭若被拒（400），拿掉備援參數重打一次，寧可少個功能也不要整個掛掉
-  if (USE_REFUSAL_FALLBACK && inherits(resp, "httr2_response") &&
-      httr2::resp_status(resp) == 400L) {
-    resp <- tryCatch(perform(FALSE), error = function(e) e)
-  }
+      httr2::req_error(.build_request(user_msg), is_error = function(r) FALSE)
+    ),
+    error = function(e) e
+  )
 
   if (inherits(resp, "error")) {
     return(list(ok = FALSE, kind = "network",
@@ -220,7 +208,9 @@ call_claude <- function(user_msg) {
 
   body <- httr2::resp_body_json(resp)
 
-  if (identical(body$stop_reason, "refusal")) {
+  block  <- body$promptFeedback$blockReason
+  finish <- body$candidates[[1]]$finishReason
+  if (!is.null(block) || (!is.null(finish) && finish %in% BLOCKED_REASONS)) {
     return(list(ok = FALSE, kind = "refusal",
                 message = "這一問，解籤師擺了擺手，說今日不便開口。換個問法再來吧。"))
   }
@@ -232,8 +222,8 @@ call_claude <- function(user_msg) {
   }
 
   list(ok = TRUE, text = text,
-       usage = list(input  = body$usage$input_tokens,
-                    output = body$usage$output_tokens))
+       usage = list(input  = body$usageMetadata$promptTokenCount,
+                    output = body$usageMetadata$candidatesTokenCount))
 }
 
 # --- 沒有金鑰時的離線籤解（保底，讓 App 不至於開天窗） ----------------------

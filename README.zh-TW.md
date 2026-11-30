@@ -3,7 +3,7 @@
 > 六爻金錢卦・解籤問心
 
 一個 R Shiny 的卜卦 App。使用者親手擲滿六次銅錢成卦，程式依《易經》算出卦象，
-再交給 Claude 扮演的「解籤師」斷卦。
+再交給 Gemini 扮演的「解籤師」斷卦。
 
 **線上版：** https://rogerchen.shinyapps.io/buxintang/ · **English:** [README.md](README.md)
 
@@ -62,7 +62,7 @@
 ## 解籤師
 
 算好的卦象會整理成一張**卦單**（卦名、卦辭、動爻爻題、之卦、互卦、斷卦法，
-**以及該斷的那幾段經文原文**），送給 `claude-opus-5`。
+**以及該斷的那幾段經文原文**），送給 `gemini-4-hydrogen`。
 模型不需要自己推卦，也不需要憑記憶回想經文。提示詞要求它一字不改地引用附上的經文，
 不得憑印象補上別的爻辭。
 
@@ -83,9 +83,8 @@
 清單把這些開場指名禁止，並要求每一卦換一個切入點：卦名的字義、動爻的位置、
 卦辭裡的某一個字，或先從他的處境講起再回頭對到卦。
 
-[`R/03_interpreter.R`](R/03_interpreter.R) 最上面的 `CLAUDE_EFFORT` 預設
-`"medium"`（一次解籤約 35–55 秒）。改 `"high"` 多花約三成時間，實測差異不大；
-`"low"` 更快但明顯變淺。
+[`R/03_interpreter.R`](R/03_interpreter.R) 最上面的 `GEMINI_THINKING` 預設
+`"MEDIUM"`。改 `"HIGH"` / `"XHIGH"` 想得更久；`"LOW"` 更快但較淺。
 
 沒有金鑰時 App 照常運作，改給一份依卦辭生成的**離線籤解**——卦象是真的，
 只是沒有人味。
@@ -109,7 +108,7 @@ buxintang/
 │   ├── 02_casting.R         擲錢 · 動爻 · 之卦與互卦 · 變占法 ·
 │   │                        十二時辰 · 卜不過三
 │   ├── 03_interpreter.R     解籤師人格 · 卦單 ·
-│   │                        Claude Messages API（httr2）· 離線籤解
+│   │                        Gemini generateContent API（httr2）· 離線籤解
 │   └── 04_ui.R              bslib 主題 · 爻與銅錢的 HTML · 籤解排版
 │
 ├── www/
@@ -120,7 +119,7 @@ buxintang/
 │   ├── test-divination.R    六十四卦表、8×8 反查、已知卦象、動爻與之卦、
 │   │                        變占法 0–6、爻辭表、爻題、互卦、擲錢機率分布、
 │   │                        時辰、卜不過三、每個階段的 UI 渲染
-│   └── test-claude-payload.R  只檢查請求結構 — 不發送、不花錢
+│   └── test-gemini-payload.R  只檢查請求結構 — 不發送、不花錢
 │
 ├── tools/                   一次性的產生流程：從兩個公有領域來源建出
 │                            R/01_yaoci.R 並交叉比對；不隨 App 部署
@@ -141,11 +140,11 @@ buxintang/
     │                    │                                                │
     │  ── 請解籤 ─────▶  │ ── format_hexagram_brief ────────────────────▶ │
     │                    │        （送卦單，不是送六個數字）                │
-    │                    │                                                │ ──▶ api.anthropic.com
-    │  ◀── 籤解 ──────── │ ◀────────────────────── call_claude ────────── │ ◀──
+    │                    │                                                │ ──▶ generativelanguage.googleapis.com
+    │  ◀── 籤解 ──────── │ ◀────────────────────── call_master ────────── │ ◀──
 ```
 
-呼叫 Claude 是同步的，包在 `session$onFlushed` 裡，讓「沉吟中」那頁先送到瀏覽器。
+呼叫 Gemini 是同步的，包在 `session$onFlushed` 裡，讓「沉吟中」那頁先送到瀏覽器。
 已在 shinyapps.io 上實測：44 秒的阻塞呼叫不會讓 websocket 斷線。
 
 ---
@@ -183,7 +182,7 @@ Rscript -e "shiny::runApp('.', port = 7788, launch.browser = TRUE)"
 複製 `.Renviron.example` 為 `.Renviron`，填入金鑰，重啟 R session：
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
+GEMINI_API_KEY=...
 ```
 
 `.Renviron` 已被 `.gitignore` 擋住，不會進這個 repo。程式碼裡沒有任何硬寫的金鑰。
@@ -192,7 +191,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 ```bash
 Rscript tests/test-divination.R
-Rscript tests/test-claude-payload.R
+Rscript tests/test-gemini-payload.R
 ```
 
 兩支都不會呼叫 API。
@@ -240,6 +239,6 @@ Posit Connect 的功能，在這裡會直接報錯 `shinyapps.io does not suppor
 
 ## 免責
 
-解籤師是 Claude 扮演的，聊備一格，不是專業建議。
+解籤師是 Gemini 扮演的，聊備一格，不是專業建議。
 
 卦以決疑，不以代決。

@@ -19,7 +19,7 @@ ui <- bslib::page_fluid(
   htmltools::div(
     class = "colophon",
     "卦以決疑，不以代決。所斷者時勢，所行者在你。", htmltools::br(),
-    "解籤師由 Claude 扮演，聊備一格，非專業建議。"
+    "解籤師由 Gemini 扮演，聊備一格，非專業建議。"
   )
 )
 
@@ -107,7 +107,7 @@ server <- function(input, output, session) {
     # 先把「沉吟中」flush 到瀏覽器，再送出這一趟同步的 API 請求
     session$onFlushed(function() {
       # 這裡若拋例外會直接帶走整個 R process，一定要接住
-      res <- tryCatch(call_claude(brief), error = function(e) {
+      res <- tryCatch(call_master(brief), error = function(e) {
         list(ok = FALSE, kind = "unexpected",
              message = paste0("解籤途中出了岔子：", conditionMessage(e)))
       })
@@ -275,7 +275,7 @@ view_formed <- function(vals) {
     ),
     if (!has_api_key()) htmltools::div(
       class = "notice",
-      "尚未設定 ANTHROPIC_API_KEY，籤師今日不在堂上。",
+      "尚未設定 GEMINI_API_KEY，籤師今日不在堂上。",
       "仍可取得依卦辭生成的離線籤解。"
     ),
     htmltools::div(
